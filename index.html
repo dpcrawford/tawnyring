@@ -191,11 +191,12 @@ body.calm #bay::before,body.calm #bay .sky,body.calm #bay .shore{transition:none
   <p>This is Ringer, the old ring game. Thirteen marbles sit in a cross. Flick your shooter to knock them out of the ring. First to seven wins.</p>
   <dl>
     <dt>Shoot</dt><dd>Press anywhere on the ground, pull back and let go. A longer pull is a harder shot. Pull a little sideways to aim. The dots show only how your shooter sets off.</dd>
+    <dt>Steady</dt><dd>Your hand sways while you hold the pull, so let go when the dots line up. It sways more for hard shots, for spin and the longer your run lasts.</dd>
     <dt>Your place</dt><dd>Drag on the small ring to kneel anywhere round the edge. Tap a marble to turn towards it.</dd>
     <dt>Go again</dt><dd>Knock at least one out and keep your shooter in the ring, and you shoot again from where it stopped.</dd>
     <dt>Turn over</dt><dd>If you miss, your turn ends and you pick your shooter up. If your shooter rolls out, your turn ends too, but any marbles you knocked out still count.</dd>
     <dt>In or out</dt><dd>A marble is out as soon as its middle crosses the line, even if it rolls back. A shooter exactly on the line is in.</dd>
-    <dt>Spin</dt><dd>Drag the mark on the spin marble. Low is backspin: it can stop the shooter dead or pull it back, so it stays in the ring, but it uses up strength. High is topspin, which runs on. To the side curves the shot.</dd>
+    <dt>Spin</dt><dd>Drag the mark on the spin marble. Low is backspin: it slows the shooter after a hit, so it is likelier to stay in the ring, but it uses up strength. High is topspin, which runs on. To the side curves the shot.</dd>
     <dt>First shot</dt><dd>Players lag: each rolls a shooter across the ring, and the one nearest the far line goes first.</dd>
     <dt>Slips</dt><dd>If your shooter never gets into the ring, have it back and try again.</dd>
     <dt>The end</dt><dd>First to seven. With three or four players it can end sooner, when nobody can catch the leader or the ring is empty: most marbles wins. After 15 rounds, most marbles wins too. A tie is settled by a lag.</dd>
@@ -269,7 +270,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, k) => a + (b 
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
 // slide: friction while skidding. roll, drag: how rolling dies away on packed dirt. lively: bounce of glass on glass.
 // rub: friction of glass on glass. pivot: how fast a spin on the spot dies. bounce: glass on dirt. dip: how uneven the ground is
-const P = { slide: .33, roll: .07, drag: .16, lively: .9, rub: .11, pivot: 70, bounce: .32, dip: .011, speed: [14, 132], curve: 1.35, spin: .62, side: .7 }
+const P = { slide: .33, roll: .07, drag: .16, lively: .9, rub: .11, pivot: 70, bounce: .32, dip: .011, speed: [14, 140], curve: 1.35, spin: .4, side: .7 }
 
 // The ground is very slightly uneven, in the same way every time. Always gentler than the rolling friction, so nothing creeps.
 const wave = [[.31, .12, 1.1], [-.17, .37, 4.2], [.22, -.29, 2.6]]
@@ -470,6 +471,8 @@ function* planShot(g, L, rand) {
   }
   return { from: best.from, plan: best.shot, shot: miss(best.shot, L, rand, g.run) }
 }
+// How far a person's hand sways while they hold the pull, in degrees: more for hard shots, for spin and late in a run
+const sway = (power, spin, run = 0) => (2.5 + 2.5 * power + 2 * Math.abs(spin)) * (1 + .35 * Math.min(run, 4)) * clamp(power * 4, 0, 1)
 // nerves: the longer a run lasts, the shakier the hand
 const miss = (s, L, rand, run = 0) => ({ ...s, aim: s.aim + clamp(gauss(rand), -2.5, 2.5) * L.aim * (1 + run * .22) * Math.PI / 180, power: clamp(s.power * (1 + clamp(gauss(rand), -2.5, 2.5) * L.power * (1 + run * .15)), .05, 1) })
 
@@ -483,7 +486,7 @@ function trusted(g) {
       && (g.ring.length > 0 || g.phase === 'lagoff') && g.ring.length + g.score.reduce((a, b) => a + b, 0) === 13 && g.ring.every(m => whole(m.id) && m.id < 13 && pos(m)) && new Set([...g.ring.map(m => m.id), ...g.took.flat()]).size === 13 && (g.lie === null || pos(g.lie)) && [g.round, g.turns, g.shots, g.run].every(whole)
   } catch { return false }
 }
-return { WIN, ROUNDS, LEVELS, fresh, lie, tableFor, settle, shotResult, think, trusted, worth, gauss, sealed }
+return { WIN, ROUNDS, LEVELS, fresh, lie, tableFor, settle, shotResult, think, sway, trusted, worth, gauss, sealed }
 }
 if (typeof module !== 'undefined') module.exports = makeRules
 </script>
@@ -1057,7 +1060,7 @@ const sane = g => G.trusted(g) && Array.isArray(g.set) && g.set.length === 13 &&
 let game = store.get('game'); const resumed = sane(game)
 if (!resumed) game = setUp({ players: [{ name: 'You' }, { name: 'Tuck', level: 'tuck' }], lag: false })
 let table = null, state = 'aim', wait = 0, after = null, pending = null, hurry = false, pace = 1, acc = 0, shotTime = 0
-const spin0 = store.get('spin', null), hand = { from: C.spotAt(0), spot: 0, heading: 0, aim: 0, power: 0, back: clamp(+spin0?.back || 0, -1, 1), side: clamp(+spin0?.side || 0, -1, 1) }
+const spin0 = store.get('spin', null), hand = { from: C.spotAt(0), spot: 0, heading: 0, aim: 0, sway: 0, power: 0, back: clamp(+spin0?.back || 0, -1, 1), side: clamp(+spin0?.side || 0, -1, 1) }
 let cpu = null, pull = null, keyPull = null, above = false, shots = store.get('shots', 0), lastPower = null, calm = store.get('calm', null) ?? matchMedia('(prefers-reduced-motion:reduce)').matches
 let marbles = new Map(), taw = null, leaving = [], haul = null, lastEvent = null, seen = 0
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
@@ -1096,7 +1099,7 @@ function ready(first) {
   standAt(from, game.phase !== 'play' ? 0 : fixed ? lookFrom(from) : C.facing(from))
   state = p.level ? 'think' : 'aim'
   if (p.level) { cpu = { mind: G.think(game, p.level), t: 0, plan: null }; hint(game.phase === 'play' ? `${p.name} is choosing a shot` : `${p.name} lags`) }
-  else hint(game.phase !== 'play' ? `${isYou(game.turn) ? 'Lag' : p.name + ', lag'}: stop as near the far line as you can` : shots < 1 ? 'Pull back anywhere, then let go' : shots < 3 ? 'Knock marbles out, but keep your shooter in' : shots < 6 && !fixed ? 'Drag on the small ring to shoot from another place' : '')
+  else hint(game.phase !== 'play' ? `${isYou(game.turn) ? 'Lag' : p.name + ', lag'}: stop as near the far line as you can` : shots < 1 ? 'Pull back, then let go when the dots line up' : shots < 3 ? 'Knock marbles out, but keep your shooter in' : shots < 6 && !fixed ? 'Drag on the small ring to shoot from another place' : '')
   const people = game.players.filter(q => !q.level).length
   if (first && game.kind === 'solo') call('', 'Clear the ring in as few shots as you can', 1700)
   else if (people > 1 && !again) call('', `${p.name}, your ${game.phase === 'play' ? 'shot' : 'lag'}`, 1300)
@@ -1177,7 +1180,15 @@ function forfeit() { if (atStake()) { trade(game, false); stats.games++; (stats.
 
 // ---------- aiming ----------
 const M = new T.Matrix4(), ray = new T.Raycaster(), floor = new T.Plane(new T.Vector3(0, 1, 0), 0), vec = new T.Vector3()
-const aimNow = () => hand.heading + hand.aim
+const aimNow = () => hand.heading + hand.aim + hand.sway
+// Your hand sways while you hold the pull: two slow waves from a random start, so a quick release is luck and a well-timed one is skill
+let swing = null
+function swayHand(dt) {
+  if (!pull && !keyPull) { swing = null; hand.sway = 0; return }
+  swing ||= { t: 0, a: Math.random() * 6.283, b: Math.random() * 6.283 }; swing.t += dt
+  hand.sway = game.phase === 'play' ? G.sway(hand.power, Math.hypot(hand.back, hand.side), game.run) * Math.PI / 180 * (.78 * Math.sin(swing.t * 3.1 + swing.a) + .22 * Math.sin(swing.t * 7.3 + swing.b)) : 0
+  drawAim()
+}
 function drawAim() {
   const live = state === 'aim'; dots.visible = live && !!(pull || keyPull); halo.visible = live || state === 'think' && !!cpu
   const u = $('#gauge u'); u.hidden = lastPower === null; if (lastPower !== null) u.style.left = lastPower * 100 + '%'
@@ -1205,8 +1216,8 @@ canvas.addEventListener('pointermove', e => {
   // like a catapult: the shot goes the opposite way to the pull. The angle is eased so a long pull aims finely
   hand.power = dy > -8 ? clamp((d - 14) / fullPull(), 0, 1) : 0; hand.aim = hand.power > 0 ? -clamp(Math.atan2(dx, Math.max(dy, 1e-3)), -1.5, 1.5) * .6 : 0; gauge(hand.power); drawAim()
 })
-function cancel(text) { pull = keyPull = null; hand.power = 0; hand.aim = 0; canvas.className = ''; gauge(0); drawAim(); if (text) hint(text); $('#hand').hidden = shots > 0 }
-function fire() { pull = keyPull = null; canvas.className = ''; const o = { aim: aimNow(), power: hand.power, back: hand.back, side: hand.side }; shoot(o); hand.heading = o.aim; hand.aim = 0 }
+function cancel(text) { pull = keyPull = null; hand.power = 0; hand.aim = 0; hand.sway = 0; canvas.className = ''; gauge(0); drawAim(); if (text) hint(text); $('#hand').hidden = shots > 0 }
+function fire() { pull = keyPull = null; canvas.className = ''; const o = { aim: aimNow(), power: hand.power, back: hand.back, side: hand.side }; shoot(o); hand.heading = o.aim; hand.aim = 0; hand.sway = 0 }
 canvas.addEventListener('pointerup', e => {
   if (!pull || e.pointerId !== pull.id) return
   if (pull.far < 10) { const b = game.phase === 'play' && marbleAt(pull.x, pull.y); cancel(); if (b) { hand.heading = C.facing(hand.from, b.x, b.z); drawMap(); sound.tap() } return }
@@ -1334,7 +1345,7 @@ function frame(now) {
   if (!document.querySelector('dialog[open]')) {
     looks.uniforms.uTime.value += calm ? 0 : dt
     if (gap > 26 && gap < 90 && document.visibilityState === 'visible') { if (++late > 50 && ratio > 1) { ratio = Math.max(1, ratio - .35); late = 0; fit() } } else late = Math.max(0, late - .4) // draw fewer dots on a slow machine rather than stutter
-    if (state === 'aim') { if (held.size) move((held.has('a') ? -1 : 0) * dt * 1.1 + (held.has('d') ? dt * 1.1 : 0)); if (keyPull) { keyPull.t += dt; const k = keyPull.t / 1.5 % 2; hand.power = k < 1 ? k : 2 - k; gauge(hand.power); drawAim() } }
+    if (state === 'aim') { if (held.size) move((held.has('a') ? -1 : 0) * dt * 1.1 + (held.has('d') ? dt * 1.1 : 0)); if (keyPull) { keyPull.t += dt; const k = keyPull.t / 1.5 % 2; hand.power = k < 1 ? k : 2 - k; gauge(hand.power) } swayHand(dt) }
     else if (state === 'think') think(dt); if (state === 'fly') play(dt); else if (state === 'show') { wait -= dt; if (wait <= 0) { const f = after; after = null; f?.() } } else if (state === 'haul') moveHaul(dt)
     if (table) sync(dt, now); moveDust(dt); moveCamera(dt); placeTags()
     if (!$('#hand').hidden && taw) { const [x, y] = toScreen(hand.from.x, .5, hand.from.z), h = $('#hand'); h.style.left = x + 'px'; h.style.top = y + 'px'; h.style.setProperty('--far', Math.min(90, innerHeight - y - 60) + 'px') }

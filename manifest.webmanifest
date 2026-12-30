@@ -1,0 +1,31 @@
+{
+  "name": "Tawnyring",
+  "short_name": "Tawnyring",
+  "description": "Ringer, the traditional game of marbles. Flick your shooter and knock seven marbles out of the ring to win. Play alone, against the computer or with friends. Free.",
+  "id": "/tawnyring/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1c2b27",
+  "theme_color": "#1c2b27",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

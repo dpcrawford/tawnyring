@@ -464,6 +464,18 @@ function settleLag(g, r, e) {
   if (g.phase === 'lagoff') { g.over = true; g.winner = best[0]; g.why = 'lag'; e.over = true; return e }
   g.phase = 'play'; g.turn = g.starter = best[0]; return e
 }
+// How a shot that knocked nothing out went wrong: played again on the same ground, watching the marble it came nearest to
+function missed(g, from, shot) {
+  const t = tableFor(g, from), taw = t.taw; let near = null; t.shoot(shot)
+  while (t.busy && t.time < 20 && !taw.struck) {
+    t.step(); if (taw.struck) break
+    for (const b of t.balls) { if (b === taw) continue; const x = b.x - taw.x, z = b.z - taw.z, d = Math.hypot(x, z) - taw.r - b.r; if (!near || d < near.d) near = { d, id: b.id, side: Math.sign(z * taw.vx - x * taw.vz) || near?.side || 1, stopped: false, time: t.time } }
+  }
+  if (!taw.struck) { if (!near) return { say: 'Missed' }; const v = t.time - near.time < .06, d = near.d, way = near.side > 0 ? 'left' : 'right'; return { ...near, stopped: v, way, say: v ? d < 1.5 ? 'Just short. It needed a little more' : 'It stopped short. Try it harder' : d < .5 ? `So close! Just ${way}` : d < 2.5 ? `Missed, a bit ${way}` : `Missed, too far ${way}` } }
+  t.run(); let best = null
+  for (const m of g.ring) { const b = t.balls.find(q => q.id === m.id), went = Math.hypot(b.x - m.x, b.z - m.z), left = C.RING - Math.hypot(b.x, b.z); if (went > .75 && (!best || left < best.left)) best = { left, id: m.id } }
+  return { hit: true, ...best, say: !best ? 'You hit one, but only just moved it' : best.left < 1 ? 'So close! It stopped just inside the line' : `Good hit, but it stopped ${Math.round(best.left)} ${Math.round(best.left) === 1 ? 'inch' : 'inches'} inside the line` }
+}
 const shotResult = t => ({ ...t.run(), moved: t.balls.filter(b => b.taw && b !== t.taw).map(b => ({ id: b.id, x: b.x, z: b.z })) })
 
 // The computer thinks a little at a time, so the picture never stops. Call next(ms) until it returns a shot.
@@ -511,7 +523,7 @@ function trusted(g) {
       && (g.ring.length > 0 || g.phase === 'lagoff') && g.ring.length + g.score.reduce((a, b) => a + b, 0) === 13 && g.ring.every(m => whole(m.id) && m.id < 13 && pos(m)) && new Set([...g.ring.map(m => m.id), ...g.took.flat()]).size === 13 && (g.lie === null || pos(g.lie)) && [g.round, g.turns, g.shots, g.run].every(whole)
   } catch { return false }
 }
-return { WIN, ROUNDS, LEVELS, fresh, lie, tableFor, settle, shotResult, think, sway, trusted, worth, gauss, sealed }
+return { WIN, ROUNDS, LEVELS, fresh, lie, tableFor, settle, shotResult, missed, think, sway, trusted, worth, gauss, sealed }
 }
 if (typeof module !== 'undefined') module.exports = makeRules
 </script>
@@ -1134,7 +1146,7 @@ function ready(first) {
 function shoot(o) {
   const from = { ...hand.from }, shot = { aim: o.aim, power: o.power, back: o.back, side: o.side }, before = game
   // The whole shot is worked out and saved at once, then shown, so closing the page cannot undo it
-  const t = G.tableFor(game, from); t.shoot(shot); const r = G.shotResult(t), next = structuredClone(game), e = G.settle(next, r); pending = { next, e, r }
+  const t = G.tableFor(game, from); t.shoot(shot); const r = G.shotResult(t), next = structuredClone(game), e = G.settle(next, r); pending = { next, e, r, miss: !me().level && e.phase === 'play' && !e.slip && !e.out.length && G.missed(game, from, shot).say }
   if (!me().level) { shots++; store.set('shots', shots); lastPower = o.power; record(before, next, e) } else if (next.over) record(before, next, e)
   store.set('game', next.over ? null : next)
   layTable(from); table.shoot(shot); state = 'fly'; acc = 0; shotTime = 0; pace = 1; hurry = false; seen = 0
@@ -1157,7 +1169,7 @@ function record(before, next, e) {
 function trade(g, won) { const level = g.players.find(p => p.level).level; if (won) { if (!pouch.own.includes(g.stake.theirs)) pouch.own.push(g.stake.theirs); delete pouch.lost[g.stake.theirs] } else { pouch.own = pouch.own.filter(id => id !== g.stake.mine); pouch.lost[g.stake.mine] = level; if (!pouch.own.includes(pouch.taw)) pouch.taw = pouch.own[0] } keepPouch() }
 
 function settled() { // everything lies still: say what happened
-  sound.roll(0); const { next, e } = pending, i = e.who, n = e.out.length; lastEvent = e; game = next; state = 'show'; wait = 1.1; after = () => ready()
+  sound.roll(0); const { next, e, miss } = pending, i = e.who, n = e.out.length; lastEvent = e; game = next; state = 'show'; wait = 1.1; after = () => ready()
   const gone = () => { layTable(game.lie || hand.from); ready() }
   if (e.slip) { call('', isYou(i) ? 'It slipped. Have it back and try again' : `It slipped. ${game.players[i].name} has another go`, 1500); wait = 1.3; after = gone }
   else if (e.phase !== 'play') {
@@ -1168,7 +1180,7 @@ function settled() { // everything lies still: say what happened
   } else {
     const line = e.over || e.lagoff ? '' : e.again ? 'Your shooter stayed in. Shoot again'.replace('Your', isYou(i) || !game.players[i].level ? 'Your' : 'The').replace('Shoot again', game.players[i].level ? 'Another shot' : 'Shoot again') : n ? 'The shooter left the ring, so the turn ends' : e.stayed ? '' : 'The shooter left the ring'
     if (n) { call(e.stick ? 'Seven in one turn!' : n > 1 ? `${WORDS[n]} out!` : e.run > 2 ? `${WORDS[e.run]} in a row!` : 'Out!', line, n > 1 || e.run > 2 ? 1800 : 1300, n > 1 || e.run > 2); wait = n > 1 ? 1.5 : 1.15; if (n > 1) sound.tune([659, 784, 988, 1175].slice(0, n + 1), .08) }
-    else { call('', e.struck ? line || 'Nothing out' : 'Missed', 1000); wait = .95 }
+    else { call('', miss || (e.struck ? line || 'Nothing out' : 'Missed'), miss ? 1700 : 1000); wait = miss ? 1.35 : .95 }
     const on = () => { if (e.lagoff) { call('All level', 'Lag for the game: nearest the line wins', 2200); clearAll(); ready() } else if (e.over) finish(); else gone() }
     const then = () => n ? collect(i, on) : on(); after = e.found ? () => { call('The Lamplighter', 'A marble with a light in it rolls over to you. It is in your pouch.', 4200, true, 'beacon'); sound.tune([523, 659, 784, 1047, 1319], .13); state = 'show'; wait = 4.2; after = then } : then
   }

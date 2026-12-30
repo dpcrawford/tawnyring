@@ -1332,6 +1332,7 @@ function moveCamera(dt) {
   if (!cut) g.turn = view.turn + Math.atan2(Math.sin(g.turn - view.turn), Math.cos(g.turn - view.turn))
   if (cut || calm) { Object.assign(view, g); for (const k of KEYS) drift[k] = 0; cut = false }
   else { const o = 2 / time, x = o * dt, e = 1 / (1 + x + .48 * x * x + .235 * x * x * x); for (const k of KEYS) { const c = view[k] - g[k], t = (drift[k] + o * c) * dt; drift[k] = (drift[k] - o * t) * e; view[k] = g[k] + (c + t) * e } }
+  const close = state === 'aim' && (pull || keyPull) && game.phase === 'play' && !above ? 1.2 : 1; if (Math.abs(camera.zoom - close) > .001) { camera.zoom = calm ? close : camera.zoom + (close - camera.zoom) * (1 - Math.exp(-dt * 6)); camera.updateProjectionMatrix() } // lean in while a pull is held, so the marbles you aim at look bigger
   const h = Math.cos(view.tilt) * view.far; camera.position.set(view.x - Math.sin(view.turn) * h, view.y + Math.sin(view.tilt) * view.far, view.z + Math.cos(view.turn) * h); camera.lookAt(view.x, view.y, view.z); camera.updateMatrixWorld()
 }
 function toScreen(x, y, z) { vec.set(x, y, z).project(camera); return [(vec.x + 1) / 2 * innerWidth, (1 - vec.y) / 2 * innerHeight] }
